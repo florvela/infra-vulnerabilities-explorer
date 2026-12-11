@@ -1,0 +1,75 @@
+# Tier0 infra definition — one deployment (= one client).
+# Organize files by environment/deployment (prod.yaml, staging.yaml, ...).
+#
+# How binding works:
+#   * Each finding is matched against `components` in order; the FIRST rule whose
+#     `match` fully applies wins.
+#   * Findings that match no rule are auto-grouped (by app, or `<service> fleet`).
+#   * match keys: account, account_id, service, app, environment,
+#     arn_contains, title_contains, tag: {k: v}
+#
+# `pos` is optional — drag nodes in the viewer and use "Export positions" to fill it.
+
+name: Valida — Production
+
+levels:                              # top (most exposed) -> bottom (internal)
+  - {id: internet, label: Internet-exposed}
+  - {id: edge,     label: Edge / Load balancers}
+  - {id: app,      label: Application / Compute}
+  - {id: data,     label: Data}
+  - {id: mgmt,     label: Management / Internal}
+
+components:
+  - id: cdn
+    label: CloudFront (CDN)
+    level: internet
+    match: {service: cloudfront}
+
+  - id: facetec
+    label: Facetec
+    level: app
+    match: {app: facetec}
+
+  - id: valida-app
+    label: Valida App
+    level: app
+    match: {app: valida}
+
+  - id: api-dni
+    label: API DNI
+    level: app
+    match: {app: api-dni}
+
+  - id: containers
+    label: Container Images (ECR)
+    level: app
+    match: {service: ecr}
+
+  - id: ec2-fleet
+    label: EC2 Fleet
+    level: edge
+    match: {service: ec2}
+
+  - id: buckets
+    label: S3 Buckets
+    level: edge
+    match: {service: s3}
+
+  - id: databases
+    label: RDS Databases
+    level: data
+    match: {service: rds}
+
+  - id: cache
+    label: ElastiCache
+    level: data
+    match: {service: elasticache}
+
+connections:
+  - [cdn, ec2-fleet]
+  - [ec2-fleet, valida-app]
+  - [ec2-fleet, facetec]
+  - [valida-app, databases]
+  - [facetec, databases]
+  - [api-dni, databases]
+  - [valida-app, cache]

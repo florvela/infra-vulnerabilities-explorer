@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Vulnerabilities Explorer</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cytoscape/3.30.2/cytoscape.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+<style>
+  /* Styled after the Arxentia design system: dark grounds, electric
+     light, chamfered corners, circuit-trace geometry. */
+  :root, :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #050608;            /* canvas */
+    --panel-bg: #071526;      /* deep navy raised surface */
+    --hover: #0E2236;
+    --ink: #FFFFFF;
+    --ink-soft: #D5D9E0;
+    --muted: #8D99AB;
+    --line: #1B2B40;
+    --line-strong: #5E6F87;
+    --grid: rgba(19, 168, 255, 0.07);
+    --band-ink: #8D99AB;
+    --accent: #F26522;        /* signal orange */
+    --accent-text: #F26522;
+    --accent-soft: #2A1408;
+    --on-accent: #050608;
+    --info: #13A8FF;          /* electric blue */
+    --info-soft: #062438;
+    --card: #071526;
+    --edge: #2B4766;
+    --gradient-brand: linear-gradient(90deg, #13A8FF, #7437FF);
+
+    --sev-CRITICAL: #FF5470;
+    --sev-HIGH: #F26522;
+    --sev-MEDIUM: #D79A25;
+    --sev-LOW: #13A8FF;
+    --sev-INFORMATIONAL: #8D99AB;
+    --sev-NONE: #2B3A4E;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #FFFFFF; --panel-bg: #F3F5F8; --hover: #E8ECF2;
+    --ink: #050608; --ink-soft: #2A3342; --muted: #4B5668;
+    --line: #D5D9E0; --line-strong: #7D8796; --grid: rgba(7, 21, 38, 0.06);
+    --band-ink: #4B5668;
+    --accent-text: #B8460F; --accent-soft: #FDE8DC;
+    --info: #0A6AA8; --info-soft: #E2F2FD;
+    --card: #FFFFFF; --edge: #9AA6B6;
+    --sev-CRITICAL: #C11F3C; --sev-HIGH: #D9541A; --sev-MEDIUM: #A87300;
+    --sev-LOW: #0A6AA8; --sev-INFORMATIONAL: #6B7686; --sev-NONE: #C3CAD4;
+  }
+
+  :root {
+    --font-display: "Exo 2", "Segoe UI", system-ui, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+    --cut-sm: 6px; --cut-md: 12px;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font: 400 14px/1.5 var(--font-display);
+    -webkit-font-smoothing: antialiased;
+    display: flex; flex-direction: column;
+  }
+
+  /* ---------- Header ---------- */
+  header {
+    position: relative;
+    padding: 12px 20px; border-bottom: 1px solid var(--line);
+    background: var(--panel-bg);
+    display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center;
+  }
+  header::after { /* thin brand trace under the header */
+    content: ""; position: absolute; left: 0; bottom: -1px; height: 1px; width: 220px;
+    background: var(--gradient-brand);
+  }
+  .brand-block { display: flex; flex-direction: column; gap: 1px; }
+  .wordmark {
+    font: 700 20px/1 var(--font-display); letter-spacing: .02em; margin: 0;
+    display: flex; align-items: baseline; gap: 10px;
+  }
+  .wordmark .t0 {
+    background: var(--gradient-brand); -webkit-background-clip: text; background-clip: text;
+    color: transparent; letter-spacing: .04em;
+  }
+  .wordmark .slash { color: var(--line-strong); font-weight: 400; }
+  .wordmark #diagram-name { font-weight: 600; font-size: 16px; color: var(--ink); }
+  .meta { color: var(--muted); font: 500 11px/16px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; }
+  .spacer { flex: 1 1 auto; }
+
+  .eyebrow, .control .control-label {
+    font: 500 11px/16px var(--font-display); letter-spacing: .16em; text-transform: uppercase;
+    color: var(--accent-text);
+  }
+  .control { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    height: 26px; padding: 0 10px; cursor: pointer; user-select: none;
+    font: 500 12px/1 var(--font-mono); letter-spacing: .06em; text-transform: uppercase;
+    color: var(--ink-soft); background: var(--bg); border: 1px solid var(--line-strong);
+    clip-path: polygon(0 0, calc(100% - var(--cut-sm)) 0, 100% var(--cut-sm), 100% 100%, 0 100%);
+  }
+  .chip input { accent-color: var(--accent); margin: 0; }
+  .chip:hover { border-color: var(--ink-soft); }
+  .chip.off { opacity: .4; }
+
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; font: 500 11px/1 var(--font-mono); letter-spacing: .06em; color: var(--muted); }
+  .dot { width: 8px; height: 8px; display: inline-block; } /* square "pad" mark */
+
+  .actions { display: flex; gap: 8px; }
+  button.btn {
+    --edge: var(--line-strong); --fill: var(--panel-bg);
+    position: relative; isolation: isolate; border: 0; background: none; color: var(--ink);
+    height: 32px; padding: 0 14px; cursor: pointer;
+    font: 500 13px/1 var(--font-display); letter-spacing: .01em;
+  }
+  button.btn::before, button.btn::after {
+    content: ""; position: absolute; z-index: -1;
+    clip-path: polygon(0 0, calc(100% - var(--cut-sm)) 0, 100% var(--cut-sm), 100% 100%, 0 100%);
+  }
+  button.btn::before { inset: 0; background: var(--edge); }
+  button.btn::after { inset: 1px; background: var(--fill); }
+  button.btn:hover { --edge: var(--ink); }
+  button.btn:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+  button.btn.primary, button.btn.active { --edge: var(--accent); --fill: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button.btn.primary:hover, button.btn.active:hover { filter: brightness(1.08); }
+
+  /* ---------- Canvas ---------- */
+  main { flex: 1 1 auto; display: flex; min-height: 0; }
+  #cy {
+    flex: 1 1 auto; min-width: 0;
+    background-color: var(--bg);
+    background-image: radial-gradient(var(--grid) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+
+  /* ---------- Side panel ---------- */
+  #resizer {
+    position: relative; flex: none; width: 7px; margin-right: -4px; margin-left: -3px; z-index: 5;
+    cursor: col-resize; touch-action: none;
+  }
+  #resizer::before { /* visible trace on hover/drag */
+    content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent;
+    transition: background .15s, box-shadow .15s;
+  }
+  #resizer::after { /* grip */
+    content: ""; position: absolute; top: 50%; left: 1px; width: 5px; height: 36px; transform: translateY(-50%);
+    background: radial-gradient(var(--line-strong) 1px, transparent 1.5px) center / 5px 6px;
+  }
+  #resizer:hover::before, body.resizing #resizer::before { background: var(--info); box-shadow: 0 0 10px var(--info); }
+  body.resizing { cursor: col-resize; user-select: none; }
+  body.resizing #cy { pointer-events: none; }
+  .panel-tools { display: flex; justify-content: flex-end; margin: -6px -8px 0 0; float: right; }
+  .icon-btn {
+    width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid transparent; background: none; color: var(--muted); cursor: pointer;
+  }
+  .icon-btn:hover { color: var(--ink); border-color: var(--line-strong); }
+  .icon-btn:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
+  #panel {
+    width: var(--panel-w, 440px); flex: none; border-left: 1px solid var(--line);
+    background: var(--panel-bg); display: flex; flex-direction: column; min-height: 0;
+  }
+  #panel .panel-head { padding: 18px 20px 16px; border-bottom: 1px solid var(--line); }
+  .panel-title { display: flex; gap: 14px; align-items: center; }
+  .panel-title img { width: 44px; height: 44px; flex: none;
+    clip-path: polygon(0 0, calc(100% - var(--cut-sm)) 0, 100% var(--cut-sm), 100% 100%, 0 100%); }
+  #panel h2 { margin: 2px 0 0; font: 600 20px/26px var(--font-display); }
+  #panel .sub { color: var(--muted); font-size: 13px; }
+  #panel .sub.mono { font: 500 11px/16px var(--font-mono); letter-spacing: .06em; text-transform: uppercase; margin-top: 10px; }
+  .sevbar { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+  .scount, .sevtag {
+    display: inline-flex; align-items: center; gap: 7px; height: 22px; padding: 0 8px;
+    border-radius: 2px; font: 500 11px/1 var(--font-mono); letter-spacing: .06em; text-transform: uppercase;
+    color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent);
+  }
+  .scount::before, .sevtag::before { content: ""; width: 6px; height: 6px; background: currentColor; flex: none; }
+
+  .panel-search { padding: 4px 20px 12px; border-bottom: 1px solid var(--line); }
+  .panel-search .field { display: flex; align-items: center; gap: 10px; border-bottom: 2px dotted var(--accent-text); padding: 8px 2px; }
+  .panel-search .field:focus-within { border-bottom-style: solid; border-bottom-color: var(--info); }
+  .panel-search svg { flex: none; color: var(--muted); }
+  .panel-search input {
+    flex: 1; min-width: 0; border: 0; background: none; color: var(--ink);
+    font: 400 14px/22px var(--font-display);
+  }
+  .panel-search input:focus { outline: none; }
+  .panel-search input::placeholder { color: var(--muted); }
+
+  .issues { overflow: auto; flex: 1 1 auto; }
+  .issue {
+    padding: 12px 20px; border-bottom: 1px solid var(--line);
+    display: grid; grid-template-columns: 4px 1fr auto; gap: 12px; align-items: start;
+    cursor: pointer;
+  }
+  .issue .bar { width: 3px; align-self: stretch; min-height: 34px; }
+  .issue .title { font-size: 13.5px; line-height: 20px; word-break: break-word; color: var(--ink-soft); }
+  .issue .cve { font: 500 13px/20px var(--font-mono); color: var(--ink); }
+  .issue .isub { color: var(--muted); font: 400 11px/16px var(--font-mono); margin-top: 5px; display: flex; gap: 8px; flex-wrap: wrap; }
+  .issue .right { text-align: right; white-space: nowrap; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  .issue .affected { font: 500 12px/1 var(--font-mono); color: var(--ink-soft); }
+  .env-pill { border: 1px solid var(--line-strong); padding: 0 6px; border-radius: 2px; }
+  .issue:hover, .issue.open { background: var(--hover); }
+  .issue .chev { color: var(--accent-text); font-size: 9px; display: inline-block; width: 12px; }
+  .issue-detail { background: var(--bg); border-bottom: 1px solid var(--line); padding: 2px 20px 14px 36px; }
+  .remediation {
+    border-left: 2px solid var(--info); background: var(--info-soft);
+    padding: 10px 12px; margin: 12px 0; font-size: 13px; line-height: 1.55; color: var(--ink-soft);
+  }
+  .remediation .rem-h { font: 500 11px/16px var(--font-display); letter-spacing: .16em; text-transform: uppercase; color: var(--info); margin-bottom: 4px; }
+  .remediation a { color: var(--info); word-break: break-all; }
+  .res-head { font: 500 11px/16px var(--font-display); color: var(--accent-text); text-transform: uppercase; letter-spacing: .16em; margin: 12px 0 4px; }
+  .res-row { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px dashed var(--line); }
+  .res-row .rname { word-break: break-all; font: 400 12px/18px var(--font-mono); color: var(--ink-soft); }
+  .res-row .rmeta { color: var(--muted); font: 400 11px/18px var(--font-mono); white-space: nowrap; text-align: right; }
+  .res-note { color: var(--muted); font-size: 12px; margin-top: 8px; font-style: italic; }
+  .empty { padding: 28px 20px; color: var(--muted); text-align: center; }
+  .hint { padding: 28px 20px; color: var(--muted); font-size: 14px; }
+  .hint .eyebrow { display: block; margin-bottom: 8px; }
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    background: var(--panel-bg); color: var(--ink); border: 1px solid var(--info);
+    box-shadow: 0 0 24px rgba(19, 168, 255, 0.25);
+    padding: 9px 16px; font: 500 12px/1.4 var(--font-mono); letter-spacing: .04em;
+    opacity: 0; transition: opacity .2s; pointer-events: none;
+  }
+  .toast.show { opacity: 1; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-thumb { background: var(--line); }
+  ::-webkit-scrollbar-track { background: transparent; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand-block">
+    <h1 class="wordmark"><span id="diagram-name"></span></h1>
+    <span class="meta" id="diagram-meta"></span>
+  </div>
+  <div class="spacer"></div>
+  <div class="control" id="env-control">
+    <span class="control-label">Environment</span>
+  </div>
+  <div class="legend" id="legend"></div>
+  <div class="actions">
+    <button class="btn" id="fit-btn">Fit</button>
+    <button class="btn" id="connect-btn">Connect</button>
+    <button class="btn" id="theme-btn">Theme</button>
+    <button class="btn" id="reset-btn">Reset layout</button>
+    <button class="btn primary" id="export-btn">Export layout</button>
+  </div>
+</header>
+<main>
+  <div id="cy"></div>
+  <div id="resizer" role="separator" aria-orientation="vertical" aria-label="Resize side panel" tabindex="0" title="Drag to resize · double-click to expand"></div>
+  <aside id="panel">
+    <div class="hint" id="panel-hint"><span class="eyebrow">Exposure map</span>Click a component to see its vulnerabilities, most critical first.</div>
+  </aside>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const DATA = __TIER0_DATA__;
+
+// ---------------------------------------------------------------------------
+// Constants & helpers
+// ---------------------------------------------------------------------------
+const SEV_ORDER = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "INFORMATIONAL"];
+const sevRank = s => { const i = SEV_ORDER.indexOf((s||"").toUpperCase()); return i < 0 ? SEV_ORDER.length : i; };
+const cssVar = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const sevColor = s => cssVar("--sev-" + ((s||"NONE").toUpperCase())) || cssVar("--sev-NONE");
+
+const CELL_W = 160, CELL_H = 124, MAX_COLS = 8;
+const CONTENT_X = 280, LABEL_X = 210, BAND_TOP = 72, BAND_GAP = 46;
+// Official AWS Architecture service icons, inlined by render.py from
+// viewer/icons/aws/<service>.svg as data URIs (keeps the HTML offline).
+const ICONS = __TIER0_ICONS__;
+const ICON_ALIASES = { elb: "elasticloadbalancing", apigatewayv2: "apigateway", wafv2: "waf" };
+
+const _ICON_PRIORITY = ["cloudfront", "elasticloadbalancing", "elb", "apigateway", "apigatewayv2",
+  "route53", "globalaccelerator", "waf", "wafv2",
+  "ec2", "s3", "eks", "ecs", "ecr", "lambda", "elasticbeanstalk",
+  "rds", "elasticache", "dynamodb", "redshift", "efs",
+  "sqs", "sns", "cloudwatch", "config", "guardduty", "securityhub", "iam", "kms", "account"];
+function iconKey(svc) { svc = ICON_ALIASES[svc] || svc; return ICONS[svc] ? svc : null; }
+function iconUriFor(component) {
+  const svcs = component.services || [];
+  for (const p of _ICON_PRIORITY) { if (svcs.indexOf(p) >= 0 && iconKey(p)) return ICONS[iconKey(p)]; }
+  for (const s of svcs) { if (iconKey(s)) return ICONS[iconKey(s)]; }
+  return ICONS.default || "";
+}
+
+let selectedEnvs = new Set(DATA.environments);
+let selectedCompId = null;
+let cy = null;
+
+// Stats for a component under the current environment selection.
+function statsFor(component) {
+  const counts = {}; SEV_ORDER.forEach(s => counts[s] = 0);
+  let total = 0, worst = null;
+  const issues = [];
+  for (const iss of component.issues) {
+    let affected = 0;
+    for (const [env, n] of Object.entries(iss.by_environment || {})) {
+      if (selectedEnvs.has(env)) affected += n;
+    }
+    if (affected <= 0) continue;
+    const sev = (iss.severity || "").toUpperCase();
+    if (counts[sev] !== undefined) counts[sev] += 1; else counts[sev] = 1;
+    total += 1;
+    if (worst === null || sevRank(sev) < sevRank(worst)) worst = sev;
+    issues.push(Object.assign({}, iss, { affected }));
+  }
+  issues.sort((a, b) => (sevRank(a.severity) - sevRank(b.severity)) || (b.affected - a.affected));
+  return { counts, total, worst, issues };
+}
+
+// ---------------------------------------------------------------------------
+// Layout: stack components into horizontal bands by level (top = most exposed)
+// ---------------------------------------------------------------------------
+function computeElements() {
+  const levelOrder = {}; DATA.levels.forEach(l => levelOrder[l.id] = l.order);
+
+  const byLevel = {};
+  DATA.components.forEach(c => {
+    const ord = levelOrder[c.level] != null ? levelOrder[c.level] : DATA.levels.length;
+    (byLevel[ord] = byLevel[ord] || []).push(c);
+  });
+
+  const nodes = [], edges = [];
+  const orders = Object.keys(byLevel).map(Number).sort((a, b) => a - b);
+
+  // Width of the dashed dividers: span the widest band.
+  let maxColsUsed = 1;
+  orders.forEach(o => { maxColsUsed = Math.max(maxColsUsed, Math.min(byLevel[o].length, MAX_COLS)); });
+  const DIV_X0 = 40;
+  const DIV_X1 = CONTENT_X + (maxColsUsed - 1) * CELL_W + 70;
+
+  let y = BAND_TOP;
+  let first = true;
+
+  orders.forEach(ord => {
+    const comps = byLevel[ord].slice().sort((a, b) => b.issue_count - a.issue_count);
+    const cols = Math.max(1, Math.min(comps.length, MAX_COLS));
+    const rows = Math.ceil(comps.length / cols);
+    const bandTop = y;
+
+    // Dashed divider above every band except the first (a horizontal line
+    // drawn as an invisible-anchored edge).
+    if (!first) {
+      const dy = bandTop - 68;
+      const aL = "__divL__" + ord, aR = "__divR__" + ord;
+      nodes.push({ data: { id: aL }, position: { x: DIV_X0, y: dy }, locked: true, selectable: false, grabbable: false, classes: "anchor" });
+      nodes.push({ data: { id: aR }, position: { x: DIV_X1, y: dy }, locked: true, selectable: false, grabbable: false, classes: "anchor" });
+      edges.push({ data: { id: "__div__" + ord, source: aL, target: aR }, selectable: false, grabbable: false, classes: "divider" });
+    }
+    first = false;
+
+    // Level label at the TOP of its band (reads as the header for everything below).
+    const lvl = DATA.levels.find(l => l.order === ord);
+    if (lvl) {
+      nodes.push({
+        data: { id: "__level__" + lvl.id, label: lvl.label.toUpperCase(), kind: "level" },
+        position: { x: LABEL_X, y: bandTop - 38 },
+        locked: true, selectable: false, grabbable: false, classes: "level-label"
+      });
+    }
+
+    comps.forEach((c, i) => {
+      const r = Math.floor(i / cols), col = i % cols;
+      const pos = c.pos ? { x: c.pos.x, y: c.pos.y }
+                        : { x: CONTENT_X + col * CELL_W, y: bandTop + r * CELL_H };
+      nodes.push({
+        data: { id: c.id, comp: c, icon: iconUriFor(c), label: "", color: cssVar("--sev-NONE"), count: 0 },
+        position: pos, classes: "component"
+      });
+    });
+
+    y = bandTop + rows * CELL_H + BAND_GAP;
+  });
+
+  DATA.connections.forEach(([a, b]) => {
+    edges.push({ data: { id: "e_" + a + "__" + b, source: a, target: b }, classes: "conn" });
+  });
+
+  return { nodes, edges };
+}
+
+function refreshNodes() {
+  cy.batch(() => {
+    cy.nodes(".component").forEach(n => {
+      const c = n.data("comp");
+      const st = statsFor(c);
+      const color = st.total > 0 ? sevColor(st.worst) : cssVar("--sev-NONE");
+      n.data("color", color);
+      n.data("count", st.total);
+      const sub = st.total > 0 ? (st.total + " issue" + (st.total === 1 ? "" : "s")) : "no issues";
+      n.data("label", c.label + "\n" + sub);
+      n.toggleClass("faded", st.total === 0);
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Cytoscape
+// ---------------------------------------------------------------------------
+const FONT_DISPLAY = '"Exo 2", "Segoe UI", system-ui, sans-serif';
+const FONT_MONO = '"IBM Plex Mono", ui-monospace, Menlo, monospace';
+
+// Cytoscape stylesheet, rebuilt from CSS variables (so the theme toggle can re-apply it).
+function cyStyle() {
+  return [
+    {
+      selector: "node.component",
+      style: {
+        // Chamfered card (Arxentia cut corner) holding the official AWS service icon.
+        "shape": "cut-rectangle",
+        "background-color": cssVar("--card"),
+        "background-image": "data(icon)",
+        "background-width": "44px", "background-height": "44px",
+        "background-position-x": "50%", "background-position-y": "50%",
+        "background-clip": "none",
+        "width": 66, "height": 66,
+        "border-width": 2, "border-color": "data(color)",
+        "label": "data(label)", "text-wrap": "wrap", "text-max-width": "140px",
+        "text-valign": "bottom", "text-halign": "center", "text-margin-y": 9,
+        "color": cssVar("--ink"), "font-family": FONT_DISPLAY, "font-size": "12px", "font-weight": 600,
+        "line-height": 1.3,
+        "text-background-color": cssVar("--bg"), "text-background-opacity": 0.85,
+        "text-background-padding": "2px", "text-background-shape": "rectangle",
+        "underlay-color": "data(color)", "underlay-opacity": 0.12, "underlay-padding": 5,
+        "underlay-shape": "cut-rectangle",
+        "transition-property": "border-color, underlay-opacity", "transition-duration": "0.15s"
+      }
+    },
+    { selector: "node.component.faded", style: { "opacity": 0.35, "underlay-opacity": 0 } },
+    {
+      selector: "node.component:selected",
+      style: {
+        "border-width": 2, "border-color": cssVar("--info"),
+        "underlay-color": cssVar("--info"), "underlay-opacity": 0.3, "underlay-padding": 8
+      }
+    },
+    {
+      selector: "node.level-label",
+      style: {
+        "label": "data(label)", "text-valign": "center", "text-halign": "left",
+        "text-margin-x": -10, "color": cssVar("--accent-text"), "text-justification": "right",
+        "font-family": FONT_DISPLAY, "font-size": "12px", "font-weight": 500,
+        "text-wrap": "wrap", "text-max-width": "170px",
+        "width": 1, "height": 1, "background-opacity": 0, "events": "no"
+      }
+    },
+    {
+      selector: "edge",
+      style: {
+        // Right-angle "circuit trace" connections.
+        "width": 1.5, "line-color": cssVar("--edge"),
+        "target-arrow-color": cssVar("--edge"), "target-arrow-shape": "triangle",
+        "curve-style": "taxi", "taxi-direction": "vertical", "taxi-turn": "50%",
+        "arrow-scale": 0.8
+      }
+    },
+    { selector: "node.anchor", style: { "width": 1, "height": 1, "opacity": 0, "events": "no" } },
+    {
+      selector: "node.component.connect-source",
+      style: { "border-color": cssVar("--accent"), "border-width": 3, "border-style": "dashed" }
+    },
+    {
+      selector: "edge.divider",
+      style: {
+        "width": 1, "line-color": cssVar("--line"), "line-style": "dashed", "line-dash-pattern": [4, 6],
+        "curve-style": "straight", "target-arrow-shape": "none", "events": "no", "z-index": 0
+      }
+    }
+  ];
+}
+
+function initCy() {
+  const els = computeElements();
+  cy = cytoscape({
+    container: document.getElementById("cy"),
+    elements: { nodes: els.nodes, edges: els.edges },
+    layout: { name: "preset" },
+    minZoom: 0.2, maxZoom: 2.5, wheelSensitivity: 0.25,
+    style: cyStyle()
+  });
+
+  refreshNodes();
+  cy.fit(cy.nodes(".component"), 60);
+
+  cy.on("tap", "node.component", evt => {
+    const node = evt.target;
+    if (connectMode) { handleConnectTap(node); return; }
+    selectedCompId = node.id();
+    renderPanel(node.data("comp"));
+  });
+  cy.on("tap", "edge.conn", evt => {
+    if (connectMode) { evt.target.remove(); toast("Connection removed"); }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Connect mode: draw / remove connections from the front-end
+// ---------------------------------------------------------------------------
+let connectMode = false, pendingSource = null;
+
+function setConnectMode(on) {
+  connectMode = on;
+  document.getElementById("connect-btn").classList.toggle("active", on);
+  document.getElementById("cy").style.cursor = on ? "crosshair" : "";
+  clearPending();
+  toast(on
+    ? "Connect: click a source, then a target. Click a connection to remove it."
+    : "Connect mode off");
+}
+
+function clearPending() {
+  if (pendingSource) { pendingSource.removeClass("connect-source"); pendingSource = null; }
+}
+
+function handleConnectTap(node) {
+  if (!pendingSource) { pendingSource = node; node.addClass("connect-source"); return; }
+  if (node.id() === pendingSource.id()) { clearPending(); return; }
+  addConnection(pendingSource.id(), node.id());
+  clearPending();
+}
+
+function addConnection(a, b) {
+  const id = "e_" + a + "__" + b, rev = "e_" + b + "__" + a;
+  if (cy.getElementById(id).nonempty() || cy.getElementById(rev).nonempty()) {
+    toast("Connection already exists"); return;
+  }
+  cy.add({ group: "edges", data: { id: id, source: a, target: b }, classes: "conn" });
+  toast("Connection added");
+}
+
+// ---------------------------------------------------------------------------
+// Side panel
+// ---------------------------------------------------------------------------
+let currentIssues = [];
+let renderedRows = [];
+function renderPanel(component) {
+  const panel = document.getElementById("panel");
+  const st = statsFor(component);
+  currentIssues = st.issues;
+
+  const sevChips = SEV_ORDER.filter(s => st.counts[s] > 0).map(s =>
+    `<span class="scount" style="--c:${sevColor(s)}">${s} ${st.counts[s]}</span>`
+  ).join("");
+
+  const lvl = DATA.levels.find(l => l.id === component.level);
+
+  panel.innerHTML = `
+    <div class="panel-head">
+      <div class="panel-tools"><button class="icon-btn" id="panel-expand" title="Expand / restore panel" aria-label="Expand or restore panel">${expandIcon()}</button></div>
+      <div class="panel-title">
+        <img src="${iconUriFor(component)}" alt="" />
+        <div>
+          <span class="eyebrow">${esc(lvl ? lvl.label : "Component")}</span>
+          <h2>${esc(component.label)}</h2>
+        </div>
+      </div>
+      <div class="sub mono">${esc(component.services.join(" · "))} &nbsp;/&nbsp; ${st.total} issues · ${component.raw_count.toLocaleString()} raw findings</div>
+      <div class="sevbar">${sevChips || '<span class="sub">No issues in selected environments.</span>'}</div>
+    </div>
+    <div class="panel-search"><label class="field"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="issue-search" type="search" placeholder="Filter by CVE or title…" /></label></div>
+    <div class="issues" id="issues"></div>
+  `;
+  document.getElementById("panel-expand").onclick = togglePanelWide;
+  document.getElementById("issue-search").addEventListener("input", e => renderIssues(e.target.value));
+  renderIssues("");
+}
+
+function renderIssues(query) {
+  const box = document.getElementById("issues");
+  const q = (query || "").toLowerCase();
+  const rows = currentIssues.filter(i =>
+    !q || (i.title || "").toLowerCase().includes(q) || (i.cve || "").toLowerCase().includes(q)
+  );
+  renderedRows = rows;
+  if (!rows.length) { box.innerHTML = '<div class="empty">No matching vulnerabilities.</div>'; return; }
+
+  box.innerHTML = rows.map((i, idx) => {
+    const color = sevColor(i.severity);
+    const envs = Object.entries(i.by_environment || {})
+      .filter(([e]) => selectedEnvs.has(e))
+      .map(([e, n]) => `<span class="env-pill">${esc(e)}: ${n}</span>`).join("");
+    const head = i.cve ? `<span class="cve">${esc(i.cve)}</span> — ${esc(stripCve(i.title))}` : esc(i.title);
+    return `
+      <div class="issue" data-i="${idx}">
+        <div class="bar" style="background:${color}"></div>
+        <div>
+          <div class="title"><span class="chev">&#9654;</span> ${head}</div>
+          <div class="isub">${envs}${i.last_updated ? `<span>upd ${esc(i.last_updated.slice(0,10))}</span>` : ""}</div>
+        </div>
+        <div class="right">
+          <span class="sevtag" style="--c:${color}">${esc(i.severity)}</span>
+          <div class="affected">${i.affected} ${i.affected === 1 ? "resource" : "resources"}</div>
+        </div>
+      </div>
+      <div class="issue-detail" id="idetail-${idx}" style="display:none"></div>`;
+  }).join("");
+
+  box.querySelectorAll(".issue").forEach(el =>
+    el.addEventListener("click", () => toggleDetail(+el.dataset.i, el)));
+}
+
+function toggleDetail(idx, el) {
+  const det = document.getElementById("idetail-" + idx);
+  if (!det) return;
+  const chev = el.querySelector(".chev");
+  if (det.style.display !== "none") {
+    det.style.display = "none"; el.classList.remove("open");
+    if (chev) chev.innerHTML = "&#9654;";
+    return;
+  }
+  if (!det.dataset.built) { det.innerHTML = buildDetailHtml(renderedRows[idx]); det.dataset.built = "1"; }
+  det.style.display = "block"; el.classList.add("open");
+  if (chev) chev.innerHTML = "&#9660;";
+}
+
+function buildDetailHtml(issue) {
+  let html = "";
+  if (issue.remediation || issue.remediation_url) {
+    html += `<div class="remediation"><div class="rem-h">Remediation</div>`;
+    if (issue.remediation) html += `<div>${esc(issue.remediation)}</div>`;
+    if (issue.remediation_url) html += `<div><a href="${esc(issue.remediation_url)}" target="_blank" rel="noopener">${esc(issue.remediation_url)}</a></div>`;
+    html += `</div>`;
+  } else if (issue.description) {
+    html += `<div class="remediation"><div class="rem-h">Description</div><div>${esc(issue.description)}</div></div>`;
+  }
+
+  const res = (issue.resources || []).filter(r => selectedEnvs.has(r.environment));
+  const LIMIT = 300;
+  html += `<div class="res-head">Affected resources (${res.length}${issue.resources_truncated ? "+" : ""})</div>`;
+  html += `<div class="res-list">` + res.slice(0, LIMIT).map(r => {
+    const meta = [r.account, r.environment, r.region, (r.updated || "").slice(0, 10)].filter(Boolean).join(" · ");
+    return `<div class="res-row"><div class="rname">${esc(r.name)}</div><div class="rmeta">${esc(meta)}</div></div>`;
+  }).join("") + `</div>`;
+  if (res.length > LIMIT) html += `<div class="res-note">Showing first ${LIMIT} of ${res.length}.</div>`;
+  if (issue.resources_truncated) html += `<div class="res-note">Resource list was capped at build time (very large issue).</div>`;
+  if (!issue.remediation && !issue.remediation_url && !issue.description)
+    html += `<div class="res-note">No remediation text in this export — re-export Security Hub including a Remediation/Recommendation column to show guidance here.</div>`;
+  return html;
+}
+
+function stripCve(title) {
+  return (title || "").replace(/^CVE-\d{4}-\d+\s*[-–:]?\s*/i, "");
+}
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+  ));
+}
+
+// ---------------------------------------------------------------------------
+// Header controls
+// ---------------------------------------------------------------------------
+function initHeader() {
+  document.getElementById("diagram-name").textContent = "Vulnerabilities Explorer";
+  const scope = (DATA.name && DATA.name !== "Infrastructure") ? `${DATA.name} · ` : "";
+  const layoutTag = DATA.layout_source ? ` · layout: ${DATA.layout_source}` : "";
+  document.getElementById("diagram-meta").textContent =
+    `${scope}${DATA.total_findings.toLocaleString()} findings · ${DATA.components.length} components · generated ${(DATA.generated_at||"").slice(0,16).replace("T"," ")}${layoutTag}`;
+
+  // Environment chips
+  const envCtl = document.getElementById("env-control");
+  DATA.environments.forEach(env => {
+    const label = document.createElement("label");
+    label.className = "chip";
+    label.innerHTML = `<input type="checkbox" checked /> ${esc(env)}`;
+    label.querySelector("input").addEventListener("change", e => {
+      if (e.target.checked) selectedEnvs.add(env); else selectedEnvs.delete(env);
+      label.classList.toggle("off", !e.target.checked);
+      refreshNodes();
+      if (selectedCompId) {
+        const c = DATA.components.find(c => c.id === selectedCompId);
+        if (c) renderPanel(c);
+      }
+    });
+    envCtl.appendChild(label);
+  });
+
+  // Legend
+  const legend = document.getElementById("legend");
+  (DATA.severities || SEV_ORDER).forEach(s => {
+    const span = document.createElement("span");
+    span.innerHTML = `<span class="dot" style="background:${sevColor(s)}"></span>${esc(s)}`;
+    legend.appendChild(span);
+  });
+
+  document.getElementById("fit-btn").onclick = () => cy.fit(cy.nodes(".component"), 60);
+  document.getElementById("connect-btn").onclick = () => setConnectMode(!connectMode);
+  document.getElementById("reset-btn").onclick = resetLayout;
+  document.getElementById("theme-btn").onclick = toggleTheme;
+  document.getElementById("export-btn").onclick = exportLayout;
+}
+
+// Rebuild the graph from the original data: restores node positions AND
+// connections to the state the file was opened with, discarding front-end edits.
+function resetLayout() {
+  if (connectMode) setConnectMode(false);
+  const els = computeElements();
+  cy.batch(() => {
+    cy.elements().remove();
+    cy.add(els.nodes);
+    cy.add(els.edges);
+  });
+  refreshNodes();
+  cy.fit(cy.nodes(".component"), 60);
+  if (selectedCompId) {
+    const c = DATA.components.find(c => c.id === selectedCompId);
+    if (c) renderPanel(c);
+  }
+  toast("Layout reset to the original");
+}
+
+function toggleTheme() {
+  const cur = document.documentElement.getAttribute("data-theme");
+  const next = cur === "dark" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", next);
+  // Re-apply colors that were read from CSS vars.
+  refreshNodes();
+  cy.style(cyStyle());
+}
+
+function exportLayout() {
+  const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 19);
+  const lines = [
+    "# Layout export — save this file into the  layouts/  folder at the repo root.",
+    "# On the next build the most recent file there is applied automatically",
+    "# (positions + connections). No manual merging needed.",
+    "",
+    "components:"
+  ];
+  cy.nodes(".component").forEach(n => {
+    const p = n.position();
+    lines.push(`  - id: ${n.id()}`);
+    lines.push(`    pos: {x: ${Math.round(p.x)}, y: ${Math.round(p.y)}}`);
+  });
+  lines.push("");
+  lines.push("connections:");
+  cy.edges(".conn").forEach(e => {
+    lines.push(`  - [${e.data("source")}, ${e.data("target")}]`);
+  });
+
+  const text = lines.join("\n");
+  const blob = new Blob([text], { type: "text/yaml" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = `layout-${stamp}.yaml`; a.click();
+  URL.revokeObjectURL(url);
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast("Layout copied & downloaded")).catch(() => toast("Layout downloaded"));
+  else toast("Layout downloaded");
+}
+
+// ---------------------------------------------------------------------------
+// Resizable side panel: drag the divider, double-click / button to expand
+// ---------------------------------------------------------------------------
+const PANEL_MIN = 320, PANEL_DEFAULT = 440, CANVAS_MIN = 240;
+let panelW = PANEL_DEFAULT, panelRestoreW = PANEL_DEFAULT;
+
+function panelMax() { return Math.max(PANEL_MIN, window.innerWidth - CANVAS_MIN); }
+function setPanelWidth(w) {
+  panelW = Math.round(Math.min(panelMax(), Math.max(PANEL_MIN, w)));
+  document.documentElement.style.setProperty("--panel-w", panelW + "px");
+  if (cy) cy.resize();
+  const btn = document.getElementById("panel-expand");
+  if (btn) btn.innerHTML = expandIcon();
+}
+function isPanelWide() { return panelW >= window.innerWidth * 0.6; }
+function expandIcon() {
+  return isPanelWide()
+    ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 5l7 7-7 7M3 12h18"/></svg>'
+    : '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M10 5l-7 7 7 7M21 12H3"/></svg>';
+}
+function togglePanelWide() {
+  if (isPanelWide()) setPanelWidth(panelRestoreW < window.innerWidth * 0.6 ? panelRestoreW : PANEL_DEFAULT);
+  else { panelRestoreW = panelW; setPanelWidth(Math.round(window.innerWidth * 0.72)); }
+}
+
+function initResizer() {
+  const r = document.getElementById("resizer");
+  let startX = 0, startW = 0;
+  const move = e => setPanelWidth(startW + (startX - e.clientX));
+  const up = () => {
+    document.body.classList.remove("resizing");
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+  };
+  r.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    startX = e.clientX; startW = panelW;
+    document.body.classList.add("resizing");
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
+  r.addEventListener("dblclick", togglePanelWide);
+  r.addEventListener("keydown", e => {
+    if (e.key === "ArrowLeft") { setPanelWidth(panelW + 40); e.preventDefault(); }
+    if (e.key === "ArrowRight") { setPanelWidth(panelW - 40); e.preventDefault(); }
+  });
+  window.addEventListener("resize", () => setPanelWidth(panelW));
+  setPanelWidth(Math.min(PANEL_DEFAULT, Math.round(window.innerWidth * 0.46)));
+}
+
+let toastTimer = null;
+function toast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove("show"), 1800);
+}
+
+// ---------------------------------------------------------------------------
+document.documentElement.setAttribute("data-theme", "dark"); // always open in dark
+initHeader();
+initCy();
+initResizer();
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => cy.style(cyStyle()));
+</script>
+</body>
+</html>
